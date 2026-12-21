@@ -1,12 +1,57 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { products } from '../../data/products';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../../firebase';
+import { products as starterProducts } from '../../data/products';
 
 export default function ProductDetail({ onAdd }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const [added, setAdded] = useState(false);
-  const product = products.find((p) => p.id === id);
+  const [product, setProduct] = useState(starterProducts.find((p) => p.id === id) || null);
+  const [feedback, setFeedback] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadProduct() {
+      try {
+        const snapshot = await getDoc(doc(db, 'products', id));
+        if (!active) return;
+
+        if (snapshot.exists()) {
+          setProduct({ id: snapshot.id, ...snapshot.data() });
+          setFeedback(null);
+          console.log(`Firestore: loaded product ${id}.`);
+        } else {
+          const fallback = starterProducts.find((item) => item.id === id) || null;
+          setProduct(fallback);
+          setFeedback(
+            fallback
+              ? { type: 'success', message: 'Showing the existing product.' }
+              : { type: 'error', message: 'Product not found.' },
+          );
+          console.log(`Firestore: product ${id} was not found.`);
+        }
+      } catch (error) {
+        if (!active) return;
+        const fallback = starterProducts.find((item) => item.id === id) || null;
+        setProduct(fallback);
+        setFeedback({
+          type: 'error',
+          message: fallback
+            ? 'Could not reach Firestore. Showing the existing product.'
+            : 'Could not load this product.',
+        });
+        console.error(`Firestore: failed to load product ${id}.`, error);
+      }
+    }
+
+    loadProduct();
+    return () => {
+      active = false;
+    };
+  }, [id]);
 
   if (!product) {
     return (
@@ -19,6 +64,11 @@ export default function ProductDetail({ onAdd }) {
 
   return (
     <article className="card">
+      {feedback && (
+        <p className={`notice ${feedback.type}`} role="status" aria-live="polite">
+          {feedback.message}
+        </p>
+      )}
       <span className="tag">{product.category}</span>
       <h1>{product.name}</h1>
       <p className="price">${product.price}</p>
