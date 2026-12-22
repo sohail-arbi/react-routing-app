@@ -9,7 +9,8 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { db } from '../../firebase';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth, db } from '../../firebase';
 import { products as starterProducts } from '../../data/products';
 
 const categories = ['All', 'Audio', 'Keyboards', 'Workspace'];
@@ -23,9 +24,22 @@ export default function Products({ onAdd }) {
   const [feedback, setFeedback] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm);
+  const [user, setUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
   const list = cat === 'All' ? products : products.filter((p) => p.category === cat);
 
   useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      setAuthReady(true);
+    });
+
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    if (!authReady) return;
+
     async function loadProducts() {
       try {
         const snapshot = await getDocs(collection(db, 'products'));
@@ -67,7 +81,7 @@ export default function Products({ onAdd }) {
     }
 
     loadProducts();
-  }, []);
+  }, [authReady]);
 
   function resetForm() {
     setEditingId(null);
@@ -87,6 +101,11 @@ export default function Products({ onAdd }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (!user) {
+      setFeedback({ type: 'error', message: 'Sign in to create or update products.' });
+      return;
+    }
+
     setBusy(true);
     setFeedback(null);
 
@@ -124,6 +143,10 @@ export default function Products({ onAdd }) {
 
   async function handleDelete(product) {
     if (!window.confirm(`Delete ${product.name}?`)) return;
+    if (!user) {
+      setFeedback({ type: 'error', message: 'Sign in to delete products.' });
+      return;
+    }
 
     setBusy(true);
     setFeedback(null);
@@ -144,6 +167,9 @@ export default function Products({ onAdd }) {
   return (
     <section>
       <h1>Shop Gear</h1>
+      {authReady && !user && (
+        <p className="notice error">Sign in to create, edit, or delete products.</p>
+      )}
       <div className="card form-box">
         <h2>{editingId ? 'Edit Product' : 'Add Product'}</h2>
         <form onSubmit={handleSubmit} className="form">
@@ -180,7 +206,7 @@ export default function Products({ onAdd }) {
             required
           />
           <div className="row">
-            <button type="submit" className="btn btn-primary" disabled={busy}>
+            <button type="submit" className="btn btn-primary" disabled={busy || !user}>
               {busy ? 'Saving...' : editingId ? 'Update Product' : 'Create Product'}
             </button>
             {editingId && (
@@ -218,8 +244,8 @@ export default function Products({ onAdd }) {
               <div className="row">
                 <Link to={`/products/${p.id}`} className="btn">Details</Link>
                 <button type="button" className="btn btn-primary" onClick={onAdd}>Add</button>
-                <button type="button" className="btn" onClick={() => handleEdit(p)} disabled={busy}>Edit</button>
-                <button type="button" className="btn" onClick={() => handleDelete(p)} disabled={busy}>Delete</button>
+                <button type="button" className="btn" onClick={() => handleEdit(p)} disabled={busy || !user}>Edit</button>
+                <button type="button" className="btn" onClick={() => handleDelete(p)} disabled={busy || !user}>Delete</button>
               </div>
             </div>
           </article>
